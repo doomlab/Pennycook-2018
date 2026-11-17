@@ -1,0 +1,944 @@
+---
+title: "Pennycook Analyses"
+author: "Erin M. Buchanan"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Libraries
+
+```{r}
+library(rio)
+library(dplyr)
+library(tidyverse)
+library(afex)
+library(stringr)
+library(MOTE)
+library(tibble)
+library(ggplot2)
+library(purrr)
+
+partial_eta_MOTE <- function(afex_obj, a = .05) {
+  
+  tab <- afex_obj$anova_table %>%
+    as.data.frame() %>%
+    tibble::rownames_to_column("effect") %>%
+    filter(!is.na(F))
+  
+  tab %>%
+    rowwise() %>%
+    mutate(
+      mote = list(
+        MOTE::eta.F(
+          dfm    = `num Df`,
+          dfe    = `den Df`,
+          Fvalue = F,
+          a      = a
+        )
+      ),
+      eta      = mote$eta,
+      eta_low  = mote$etalow,
+      eta_high = mote$etahigh
+    ) %>%
+    ungroup() %>%
+    select(effect, eta, eta_low, eta_high)
+}
+```
+
+## Data 
+
+```{r}
+# put the data in the same folder
+# rename this part to the updated dataset name 
+# please note this is fake data from qualtrics 
+df <- import("Pennycook+Replication_December+10,+2025_21.58.sav")
+```
+
+## Variable Creation
+
+- E = warning (no E = no warning)
+- R = real, F = fake, 
+- PD = pro-democrat, PR = pro-republican
+
+- A = judgment section
+- a = seen before
+- b = accuracy  
+
+- Ones with 20 are for the 2020 election
+
+```{r}
+df <- df %>%
+  mutate(id = row_number()) %>% 
+  mutate(
+    # Determine which set they saw
+    set_number = case_when(
+      !is.na(EFPR7a) ~ 1,
+      !is.na(EFPR1a) ~ 2,
+      !is.na(FPR7a)  ~ 3,
+      !is.na(FPR1a)  ~ 4,
+      TRUE ~ NA_real_
+    ),
+    
+    warning_group = ifelse(set_number %in% c(1,2), "warning", "none"),
+    warning_group = ifelse(is.na(set_number), NA, warning_group),
+
+    # ============================
+    # Familiarity scores (“a” items)
+    # ============================
+
+    fake_familiar_fam = ifelse(
+      set_number %in% c(1,3),
+      6 - rowMeans(select(., AFPR7a, AFPR8a, AFPR9a, AFPD10a, AFPD11a, AFPD12a), na.rm = FALSE),
+      6 - rowMeans(select(., AFPR1a, AFPR2a, AFPR3a, AFPD4a, AFPD5a, AFPD6a), na.rm = FALSE)
+    ),
+
+    real_familiar_fam = ifelse(
+      set_number %in% c(1,3),
+      6 - rowMeans(select(., ARPR7a, ARPR8a, ARPR9a, ARPD10a, ARPD11a, ARPD12a), na.rm = FALSE),
+      6 - rowMeans(select(., ARPR1a, ARPR2a, ARPR3a, ARPD4a, ARPD5a, ARPD6a), na.rm = FALSE)
+    ),
+
+    fake_novel_fam = ifelse(
+      set_number %in% c(1,3),
+      6 - rowMeans(select(., AFPR1a, AFPR2a, AFPR3a, AFPD4a, AFPD5a, AFPD6a), na.rm = FALSE),
+      6 - rowMeans(select(., AFPR7a, AFPR8a, AFPR9a, AFPD10a, AFPD11a, AFPD12a), na.rm = FALSE)
+    ),
+
+    real_novel_fam = ifelse(
+      set_number %in% c(1,3),
+      6 - rowMeans(select(., ARPR1a, ARPR2a, ARPR3a, ARPD4a, ARPD5a, ARPD6a), na.rm = FALSE),
+      6 - rowMeans(select(., ARPR7a, ARPR8a, ARPR9a, ARPD10a, ARPD11a, ARPD12a), na.rm = FALSE)
+    ),
+
+
+    # ============================
+    # Accuracy scores (“b” items)
+    # ============================
+
+    fake_familiar_acc = ifelse(
+      set_number %in% c(1,3),
+      rowMeans(select(., AFPR7b, AFPR8b, AFPR9b, AFPD10b, AFPD11b, AFPD12b), na.rm = FALSE),
+      rowMeans(select(., AFPR1b, AFPR2b, AFPR3b, AFPD4b, AFPD5b, AFPD6b), na.rm = FALSE)
+    ),
+
+    real_familiar_acc = ifelse(
+      set_number %in% c(1,3),
+      rowMeans(select(., ARPR7b, ARPR8b, ARPR9b, ARPD10b, ARPD11b, ARPD12b), na.rm = FALSE),
+      rowMeans(select(., ARPR1b, ARPR2b, ARPR3b, ARPD4b, ARPD5b, ARPD6b), na.rm = FALSE)
+    ),
+
+    fake_novel_acc = ifelse(
+      set_number %in% c(1,3),
+      rowMeans(select(., AFPR1b, AFPR2b, AFPR3b, AFPD4b, AFPD5b, AFPD6b), na.rm = FALSE),
+      rowMeans(select(., AFPR7b, AFPR8b, AFPR9b, AFPD10b, AFPD11b, AFPD12b), na.rm = FALSE)
+    ),
+
+    real_novel_acc = ifelse(
+      set_number %in% c(1,3),
+      rowMeans(select(., ARPR1b, ARPR2b, ARPR3b, ARPD4b, ARPD5b, ARPD6b), na.rm = FALSE),
+      rowMeans(select(., ARPR7b, ARPR8b, ARPR9b, ARPD10b, ARPD11b, ARPD12b), na.rm = FALSE)
+    ), 
+    
+    # =============================
+    # ORIGINAL RATINGS
+    # =============================
+    fake_familiar_warning_original = case_when(
+      set_number == 1 ~ rowMeans(select(., EFPR7a, EFPR8a, EFPR9a,
+                                           EFPD10a, EFPD11a, EFPD12a),
+                                 na.rm = FALSE),
+      set_number == 2 ~ rowMeans(select(., EFPR1a, EFPR2a, EFPR3a,
+                                           EFPD4a, EFPD5a, EFPD6a),
+                                 na.rm = FALSE),
+      TRUE ~ NA_real_
+    ),
+    
+    fake_familiar_none_original = case_when(
+      set_number == 3 ~ rowMeans(select(., FPR7a, FPR8a, FPR9a,
+                                           FPD10a, FPD11a, FPD12a),
+                                 na.rm = FALSE),
+      set_number == 4 ~ rowMeans(select(., FPR1a, FPR2a, FPR3a,
+                                           FPD4a, FPD5a, FPD6a),
+                                 na.rm = FALSE),
+      TRUE ~ NA_real_
+    ),
+    
+    real_familiar_warning_original = case_when(
+      set_number == 1 ~ rowMeans(select(., ERPR7a, ERPR8a, ERPR9a,
+                                           ERPD10a, ERPD11a, ERPD12a),
+                                 na.rm = FALSE),
+      set_number == 2 ~ rowMeans(select(., ERPR1a, ERPR2a, ERPR3a,
+                                           ERPD4a, ERPD5a, ERPD6a),
+                                 na.rm = FALSE),
+      TRUE ~ NA_real_
+    ),
+    
+    real_familiar_none_original = case_when(
+      set_number == 3 ~ rowMeans(select(., RPR7a, RPR8a, RPR9a,
+                                           RPD10a, RPD11a, RPD12a),
+                                 na.rm = FALSE),
+      set_number == 4 ~ rowMeans(select(., RPR1a, RPR2a, RPR3a,
+                                           RPD4a, RPD5a, RPD6a),
+                                 na.rm = FALSE),
+      TRUE ~ NA_real_
+    ),
+  )
+```
+
+```{r}
+df <- df %>% 
+  mutate(
+    set_number_20 = case_when(
+      !is.na(A20ARPD1a)  ~ 1,
+      !is.na(A20ARPD4a)  ~ 2,
+      !is.na(A20ERPD1a) ~ 3,
+      !is.na(A20ERPD4a) ~ 4,
+      TRUE ~ NA_real_
+      ), 
+    warning_group_20 = ifelse(set_number %in% c(1,2), "warning", "none"),
+    warning_group_20 = ifelse(is.na(set_number), NA, warning_group),
+    
+    # ============================
+    # 2020 Familiarity scores (“a” items)
+    # ============================
+
+    fake_familiar_fam_20 = ifelse(
+      set_number_20 %in% c(1,3),
+      6 - rowMeans(select(., A20AFPR19a, A20AFPR20a, A20AFPR21a,
+                             A20AFPD13a, A20AFPD14a, A20AFPD15a), na.rm = FALSE),
+      6 - rowMeans(select(., A20AFPR22a, A20AFPR23a, A20AFPR24a,
+                             A20AFPD16a, A20AFPD17a, A20AFPD18a), na.rm = FALSE)
+    ),
+
+    real_familiar_fam_20 = ifelse(
+      set_number_20 %in% c(1,3),
+      6 - rowMeans(select(., A20ARPR7a, A20ARPR8a, A20ARPR9a,
+                             A20ARPD1a, A20ARPD2a, A20ARPD3a), na.rm = FALSE),
+      6 - rowMeans(select(., A20ARPR10a, A20ARPR11a, A20ARPR12a,
+                             A20ARPD4a, A20ARPD5a, A20ARPD6a), na.rm = FALSE)
+    ),
+
+    fake_novel_fam_20 = ifelse(
+      set_number_20 %in% c(1,3),
+      6 - rowMeans(select(., A20AFPD16a, A20AFPD17a, A20AFPD18a,
+                             A20AFPR22a, A20AFPR23a, A20AFPR24a), na.rm = FALSE),
+      6 - rowMeans(select(., A20AFPD13a, A20AFPD14a, A20AFPD15a,
+                             A20AFPR19a, A20AFPR20a, A20AFPR21a), na.rm = FALSE)
+    ),
+
+    real_novel_fam_20 = ifelse(
+      set_number_20 %in% c(1,3),
+      6 - rowMeans(select(., A20ARPD4a, A20ARPD5a, A20ARPD6a,
+                             A20ARPR10a, A20ARPR11a, A20ARPR12a), na.rm = FALSE),
+      6 - rowMeans(select(., A20ARPD1a, A20ARPD2a, A20ARPD3a,
+                             A20ARPR7a, A20ARPR8a, A20ARPR9a), na.rm = FALSE)
+    ),
+    
+    # ============================
+    # 2020 Accuracy scores ("b" items)
+    # ============================
+
+    fake_familiar_acc_20 = ifelse(
+      set_number_20 %in% c(1,3),
+      rowMeans(select(., A20AFPR19b, A20AFPR20b, A20AFPR21b,
+                         A20AFPD13b, A20AFPD14b, A20AFPD15b), na.rm = FALSE),
+      rowMeans(select(., A20AFPR22b, A20AFPR23b, A20AFPR24b,
+                         A20AFPD16b, A20AFPD17b, A20AFPD18b), na.rm = FALSE)
+    ),
+
+    real_familiar_acc_20 = ifelse(
+      set_number_20 %in% c(1,3),
+      rowMeans(select(., A20ARPR7b, A20ARPR8b, A20ARPR9b,
+                         A20ARPD1b, A20ARPD2b, A20ARPD3b), na.rm = FALSE),
+      rowMeans(select(., A20ARPR10b, A20ARPR11b, A20ARPR12b,
+                         A20ARPD4b, A20ARPD5b, A20ARPD6b), na.rm = FALSE)
+    ),
+
+    fake_novel_acc_20 = ifelse(
+      set_number_20 %in% c(1,3),
+      rowMeans(select(., A20AFPD16b, A20AFPD17b, A20AFPD18b,
+                         A20AFPR22b, A20AFPR23b, A20AFPR24b), na.rm = FALSE),
+      rowMeans(select(., A20AFPD13b, A20AFPD14b, A20AFPD15b,
+                         A20AFPR19b, A20AFPR20b, A20AFPR21b), na.rm = FALSE)
+    ),
+
+    real_novel_acc_20 = ifelse(
+      set_number_20 %in% c(1,3),
+      rowMeans(select(., A20ARPD4b, A20ARPD5b, A20ARPD6b,
+                         A20ARPR10b, A20ARPR11b, A20ARPR12b), na.rm = FALSE),
+      rowMeans(select(., A20ARPD1b, A20ARPD2b, A20ARPD3b,
+                         A20ARPR7b, A20ARPR8b, A20ARPR9b), na.rm = FALSE)
+    ),
+    
+    # ============================
+    # 2020 ORIGINAL RATINGS (non-A, non-AE columns)
+    # ============================
+    
+    # Fake familiar — WARNING (sets 3 & 4)
+    fake_familiar_warning_original_20 = case_when(
+      set_number_20 == 3 ~ rowMeans(select(., A20EFPD13a, A20EFPD14a, A20EFPD15a,
+                                              A20EFPR19a, A20EFPR20a, A20EFPR21a), na.rm = FALSE),
+      set_number_20 == 4 ~ rowMeans(select(., A20EFPD16a, A20EFPD17a, A20EFPD18a,
+                                              A20EFPR22a, A20EFPR23a, A20EFPR24a), na.rm = FALSE),
+      TRUE ~ NA_real_
+    ),
+
+    # Fake familiar — NONE (sets 1 & 2)
+    fake_familiar_none_original_20 = case_when(
+      set_number_20 == 1 ~ rowMeans(select(., A20FPD13a, A20FPD14a, A20FPD15a,
+                                              A20FPR19a, A20FPR20a, A20FPR21a), na.rm = FALSE),
+      set_number_20 == 2 ~ rowMeans(select(., A20FPD16a, A20FPD17a, A20FPD18a,
+                                              A20FPR22a, A20FPR23a, A20FPR24a), na.rm = FALSE),
+      TRUE ~ NA_real_
+    ),
+
+    # Real familiar — WARNING (sets 3 & 4)
+    real_familiar_warning_original_20 = case_when(
+      set_number_20 == 3 ~ rowMeans(select(., A20ERPD1a, A20ERPD2a, A20ERPD3a,
+                                              A20ERPR7a, A20ERPR8a, A20ERPR9a), na.rm = FALSE),
+      set_number_20 == 4 ~ rowMeans(select(., A20ERPD4a, A20ERPD5a, A20ERPD6a,
+                                              A20ERPR10a, A20ERPR11a, A20ERPR12a), na.rm = FALSE),
+      TRUE ~ NA_real_
+    ),
+
+    # Real familiar — NONE (sets 1 & 2)
+    real_familiar_none_original_20 = case_when(
+      set_number_20 == 1 ~ rowMeans(select(., A20RPD1a, A20RPD2a, A20RPD3a,
+                                              A20RPR7a, A20RPR8a, A20RPR9a), na.rm = FALSE),
+      set_number_20 == 2 ~ rowMeans(select(., A20RPD4a, A20RPD5a, A20RPD6a,
+                                              A20RPR10a, A20RPR11a, A20RPR12a), na.rm = FALSE),
+      TRUE ~ NA_real_
+    )
+    
+  )
+```
+
+```{r}
+# build concordance
+df <- df %>%
+  mutate(
+    participant_side = case_when(
+      Q531 == 1 ~ "Dem",
+      Q531 == 2    ~ "Rep",
+      TRUE ~ NA_character_
+    )
+  )
+```
+
+### Restructure for Analyses
+
+```{r}
+df_long_16_fam <- df %>%
+  select(id, warning_group,
+         fake_familiar_fam, fake_novel_fam,
+         real_familiar_fam, real_novel_fam) %>%
+  pivot_longer(
+    cols = c(fake_familiar_fam, fake_novel_fam,
+             real_familiar_fam, real_novel_fam),
+    names_to = c("type", "exposure", ".value"),
+    names_sep = "_"
+  ) %>%
+  rename(familiarity = fam) %>%
+  filter(!is.na(familiarity)) %>%
+  mutate(
+    id = factor(id),
+    type = factor(type, levels = c("fake", "real")),
+    exposure = factor(exposure, levels = c("familiar", "novel")),
+    warning = factor(warning_group)
+  )
+
+df_long_16_acc <- df %>%
+  select(id, warning_group,
+         fake_familiar_acc, fake_novel_acc,
+         real_familiar_acc, real_novel_acc) %>%
+  pivot_longer(
+    cols = c(fake_familiar_acc, fake_novel_acc,
+             real_familiar_acc, real_novel_acc),
+    names_to = c("type", "exposure", ".value"),
+    names_sep = "_"
+  ) %>%
+  rename(accuracy = acc) %>%
+  filter(!is.na(accuracy)) %>%
+  mutate(
+    id = factor(id),
+    type = factor(type),
+    exposure = factor(exposure),
+    warning = factor(warning_group)
+  ) 
+
+df_long_16_share <- df %>%
+  select(id, warning_group,
+         fake_familiar_warning_original,
+         fake_familiar_none_original,
+         real_familiar_warning_original,
+         real_familiar_none_original) %>%
+  pivot_longer(
+    cols = starts_with(c("fake_familiar", "real_familiar")),
+    names_to = c("type", "exposure", "warn_cond", ".value"),
+    names_sep = "_"
+  ) %>%
+  rename(share = original) %>%       # DV
+  filter(!is.na(share)) %>%
+  mutate(
+    id = factor(id),
+    warning = factor(warning_group)
+  )
+
+df_long_20_fam <- df %>%
+  select(id, warning_group_20,
+         fake_familiar_fam_20, fake_novel_fam_20,
+         real_familiar_fam_20, real_novel_fam_20) %>%
+  pivot_longer(
+    cols = c(fake_familiar_fam_20, fake_novel_fam_20,
+             real_familiar_fam_20, real_novel_fam_20),
+    names_to = c("type", "exposure", ".value", "year"),
+    names_sep = "_"
+  ) %>%
+  rename(familiarity = fam) %>%
+  filter(!is.na(familiarity)) %>%
+  mutate(
+    id = factor(id),
+    type = factor(type),
+    exposure = factor(exposure),
+    warning = factor(warning_group_20)
+  )
+
+df_long_20_acc <- df %>%
+  select(id, warning_group_20,
+         fake_familiar_acc_20, fake_novel_acc_20,
+         real_familiar_acc_20, real_novel_acc_20) %>%
+  pivot_longer(
+    cols = c(fake_familiar_acc_20, fake_novel_acc_20,
+             real_familiar_acc_20, real_novel_acc_20),
+    names_to = c("type", "exposure", ".value", "year"),
+    names_sep = "_"
+  ) %>%
+  rename(accuracy = acc) %>%
+  filter(!is.na(accuracy)) %>%
+  mutate(
+    id = factor(id),
+    type = factor(type),
+    exposure = factor(exposure),
+    warning = factor(warning_group_20)
+  )
+
+df_long_20_share <- df %>%
+  select(id, warning_group_20,
+         fake_familiar_warning_original_20,
+         fake_familiar_none_original_20,
+         real_familiar_warning_original_20,
+         real_familiar_none_original_20) %>%
+  pivot_longer(
+    cols = -c(id, warning_group_20),
+    names_to = c("type", "exposure", "warn_cond", "rating_type", "year"),
+    names_sep = "_"
+  ) %>%
+  filter(rating_type == "original") %>%  # keep only original values
+  rename(share = value) %>%
+  filter(!is.na(share)) %>%
+  mutate(
+    id = factor(id),
+    warning = factor(warning_group_20),
+    type = factor(type),
+    exposure = factor(exposure),
+    warn_cond = factor(warn_cond)
+  )
+```
+
+```{r}
+df_long_accuracy_16 <- df %>%
+  # Select only 2016 accuracy items: end with b, NOT starting with A20 or AE20
+  select(
+    id, warning_group, participant_side, set_number,
+    matches("b$")                      # accuracy items
+  ) %>%
+  select(
+    -starts_with("A20"),               # remove 2020 items
+  ) %>%
+  
+  # Long pivot
+  pivot_longer(
+    cols = matches("b$"),
+    names_to = "item",
+    values_to = "accuracy"
+  ) %>%
+  filter(!is.na(accuracy)) %>%
+  
+  # Headline political side from item name (PR = Rep, PD = Dem)
+  mutate(
+    headline_side = case_when(
+      str_detect(item, "PR") ~ "Rep",
+      str_detect(item, "PD") ~ "Dem",
+      TRUE ~ NA_character_
+    ),
+    
+    # Political concordance
+    valence = if_else(
+      participant_side == headline_side,
+      "concordant",
+      "discordant"
+    ),
+    
+    # Fake vs real (from item prefix)
+    type = case_when(
+      str_detect(item, "^AF") ~ "fake",
+      str_detect(item, "^AR") ~ "real",
+      TRUE ~ NA_character_
+    ),
+    
+    # Familiar vs novel, using 2016 set mappings
+    exposure = case_when(
+      # Sets 1 & 3: familiar = 7–12
+      set_number %in% c(1,3) &
+        str_extract(item, "\\d+") %in% as.character(7:12)
+        ~ "familiar",
+      
+      set_number %in% c(1,3)
+        ~ "novel",
+      
+      # Sets 2 & 4: familiar = 1–6
+      set_number %in% c(2,4) &
+        str_extract(item, "\\d+") %in% as.character(1:6)
+        ~ "familiar",
+      
+      set_number %in% c(2,4)
+        ~ "novel",
+      
+      TRUE ~ NA_character_
+    )
+  ) %>%
+  
+  # Final factor conversions
+  mutate(
+    id      = factor(id),
+    type    = factor(type, levels = c("fake", "real")),
+    exposure= factor(exposure, levels = c("familiar", "novel")),
+    valence = factor(valence,  levels = c("concordant", "discordant")),
+    warning = factor(warning_group)
+  )
+```
+
+```{r}
+df_long_accuracy_20 <- df %>%
+  # Select only 2020 accuracy items: start with A20 and end with b
+  select(
+    id, warning_group_20, participant_side, set_number_20,
+    starts_with("A20")
+  ) %>%
+  select(matches("b$"), 
+         id, warning_group_20, participant_side, 
+         set_number_20,) %>%   # only accuracy items
+  # Long pivot
+  pivot_longer(
+    cols = matches("b$"),
+    names_to = "item",
+    values_to = "accuracy"
+  ) %>%
+  filter(!is.na(accuracy)) %>%
+  
+  # Headline political side from item name (PR = Rep, PD = Dem)
+  mutate(
+    headline_side = case_when(
+      str_detect(item, "PR") ~ "Rep",
+      str_detect(item, "PD") ~ "Dem",
+      TRUE ~ NA_character_
+    ),
+    
+    # Concordant vs discordant
+    valence = if_else(
+      participant_side == headline_side,
+      "concordant",
+      "discordant"
+    ),
+    
+    # Fake vs Real
+    type = case_when(
+      str_detect(item, "FPR|FPD") ~ "fake",
+      str_detect(item, "RPR|RPD") ~ "real",
+      TRUE ~ NA_character_
+    ),
+
+    # remove A20 prefix before extracting item number
+    item_num = as.numeric(str_extract(str_remove(item, "^A20"), "\\d+")),
+    
+    exposure = case_when(
+      # ----- SETS 1 & 3 familiar: 1–3, 7–9, 13–15, 19–21 -----
+      set_number_20 %in% c(1,3) &
+        item_num %in% c(1:3, 7:9, 13:15, 19:21)
+          ~ "familiar",
+      
+      set_number_20 %in% c(1,3)
+          ~ "novel",
+      
+      # ----- SETS 2 & 4 familiar: 4–6, 10–12, 16–18, 22–24 -----
+      set_number_20 %in% c(2,4) &
+        item_num %in% c(4:6, 10:12, 16:18, 22:24)
+          ~ "familiar",
+      
+      set_number_20 %in% c(2,4)
+          ~ "novel",
+      
+      TRUE ~ NA_character_
+    )
+  ) %>%
+  
+  # Final factor structure
+  mutate(
+    id      = factor(id),
+    type    = factor(type, levels = c("fake", "real")),
+    exposure= factor(exposure, levels = c("familiar", "novel")),
+    valence = factor(valence,  levels = c("concordant", "discordant")),
+    warning = factor(warning_group_20)
+  )
+```
+
+```{r}
+df_long_fam_items <- df %>%
+  select(id, matches("a$")) %>%   # all items ending in "a" (familiarity)
+  pivot_longer(
+    cols = matches("a$"),
+    names_to = "item",
+    values_to = "fam_rating"
+  ) %>%
+  filter(!is.na(fam_rating)) %>%
+  mutate(id = as.character(id))
+```
+
+## Analyses 
+
+### Familiarity
+
+As a manipulation check for our familiarization procedure, we submitted familiarity
+ratings (recorded during the assessment stage) to a 2 (Type: fake, real) x 2 (Exposure:
+familiarized, novel) x 2 (Warning: warning, no warning) mixed design ANOVA. Critically, there
+was a main effect of exposure such that familiarized headlines were rated as more familiar (M =
+44.7%, SD = 35.6) than novel headlines (M = 16.2%, SD = 15.5), F(1, 947) = 578.76, MSE = .13, p < .001, ƞ2 = .38, and a significant simple effect was present within every combination of news type and warning condition, all t’s > 14.0, all p’s < .001. This indicates that our social media sharing task in the familiarization stage was sufficient to capture participants’ attention. Further analysis of familiarity judgments can be found in supplementary information.
+
+IV:  headline_real (real/fake) X exposure (familiar/novel) X warning (warning/none)
+DV: familiarity
+
+```{r}
+anova_2016_fam <- aov_ez(
+  id      = "id",
+  dv      = "familiarity",
+  data    = df_long_16_fam,
+  within  = c("type", "exposure"),
+  between = "warning"
+)
+
+anova_2016_fam
+```
+
+```{r}
+anova_2020_fam <- aov_ez(
+  id      = "id",
+  dv      = "familiarity",
+  data    = df_long_20_fam,
+  within  = c("type", "exposure"),
+  between = "warning"
+)
+
+anova_2020_fam
+```
+
+### Sharing
+
+As a manipulation check for attentiveness to the “Disputed by 3rd party fact-checkers”
+warning, we submitted the willingness to share news articles on social media measure (from the familiarization stage) to a 2 (Type: fake, real) x 2 (Condition: warning, no warning) mixed
+design ANOVA. This analysis revealed a significant main effect of type, such that our
+participants were more willing to share real stories (M = 41.6%, SD = 31.8) than fake stories (M
+= 29.7%, SD = 29.8), F(1, 947) = 131.16, MSE = 0.05, p < .0017, ƞ
+2 = .12. More importantly, there was a significant main effect of condition, F(1, 947) = 15.33, MSE = 0.13, p < .001, ƞ 2 = .016, which was qualified by an interaction between type and condition, F(1, 947) = 19.65, MSE = 0.05, p < .001, ƞ 2 = .020, such that relative to the No Warning condition, participants in the Warning condition reported being less willing to share fake news headlines (which actually bore the warnings in the Warning condition; Warning: M = 23.9%, SD = 28.3; No Warning: M = 35.2%, SD = 30.2), t(947) = 5.93, p < .001, d = 0.39, whereas there was no significant difference across conditions in sharing of real news (which did not have warnings in either condition;  Warning: M = 40.6%, SD = 32.2; No Warning: M = 42.6%, SD = 31.5), t < 1. Thus, participants clearly paid attention to the warnings.
+
+IV:  headline_real (real/fake) X warning (warning/none)
+DV: sharing
+
+```{r}
+anova_16_share <- aov_ez(
+  id      = "id",
+  dv      = "share",
+  data    = df_long_16_share,
+  within  = c("type"),
+  between = "warning"
+)
+
+anova_16_share
+```
+
+```{r}
+anova_20_share <- aov_ez(
+  id      = "id",
+  dv      = "share",
+  data    = df_long_20_share,
+  within  = c("type"),
+  between = "warning"
+)
+
+anova_20_share
+```
+
+### Accuracy
+
+We now turn to perceived accuracy, our main focus. Perceived accuracy was entered into
+a 2 (Type: fake, real) x 2 (Exposure: familiarized, novel) x 2 (Warning: warning, no warning)
+mixed design ANOVA (see Table 3 for means and standard deviations). Demonstrating the
+presence of an illusory truth effect, there was a significant main effect of exposure, F(1, 947) =
+93.65, MSE = .12, p < .001, ƞ 2 = .09, such that headlines presented in the familiarization stage (M = 2.24, SD = .42) were rated as more accurate than novel headlines (M = 2.13, SD = .39). There was also a significant main effect of headline type, such that real news headlines (M = 2.67, SD = .48) were rated as much more accurate than fake news headlines (M = 1.71, SD = .46), F(1, 945) = 2424.56, MSE = .36, p < .001, ƞ2 = .72. However, there was no significant interaction between exposure and type of news headline, F < 1. In particular, prior exposure increased accuracy ratings even when only considering fake news headlines (see Figure 2; Familiarized: M = 1.77, SD = .56; Novel: M = 1.65, SD = .48), t(948) = 7.60, p < .001, d = 0.25. For example, nearly twice as many participants (92.1% increase, from 38 to 73 out of 949 total) judged the fake news headlines presented to them during the familiarization stage as accurate (mean accuracy rating above 2.5), compared to the stories presented to them for the first time in the assessment stage. Although both of these participant counts are only a small fraction of the total sample, the fact that a single exposure to the fake stories doubled the number of credulous participants suggests that repetition effects may have a substantial impact in daily life, where people can see fake news headlines cycling many times through their social media newsfeeds.
+
+What effect did the presence of warnings on fake news in the familiarization stage have
+on later judgments of accuracy and, potentially, the effect of repetition? The ANOVA described
+above revealed a significant main effect of the warning manipulation, F(1, 947) = 5.39, MSE =
+.53, p = .020, ƞ2 = .005, indicating that the warning decreased perceptions of news accuracy.
+However, this was qualified by an interaction between warning and type, F(1, 947) = 5.83, MSE
+= .36, p = .016, ƞ 2 = .006. Whereas the presence of warnings on fake news in the assessment
+stage had no effect on perceptions of real news accuracy (Warning: M = 2.67, SD = .49; No
+Warning: M = 2.67, SD = .48), t < 1, participants rated fake news as less accurate in the warning condition (Warning: M = 1.66, SD = .46; No Warning: M = 1.76, SD = .46), t(947) = 3.40, p = .001, d = 0.22. Furthermore, there was a marginally significant interaction between exposure and warning, F(1, 947) = 3.32, MSE = .12, p = .069, ƞ 2 = .004, such that the decrease in overall perceptions of accuracy was significant for familiarized items (Warning: M = 2.21, SD = .41; No Warning: M = 2.28, SD = .43), t(947) = 2.77, p = .006, d = 0.18, but not novel items, (Warning: M = 2.12, SD = .38; No Warning: M = 2.15, SD = .39), t(947) = 1.36, p = .175, d = 0.09. That is, the warning decreased perceptions of accuracy for items that were presented in the familiarization stage – both fake stories that were labeled with warnings and the real stories presented without warnings3 – but not for items that were not presented in the familiarization stage.
+
+There was no significant three-way interaction, however, between headline type,
+exposure, and warning condition, F < 1. As a consequence, the repetition effect was evident for
+fake news headlines in the Warning condition, t(460) = 4.89, p < .001, d = 0.23, as well as the
+No Warning condition, t(487) = 5.81, p < .001, d = 0.26 (see Figure 2). That is, participants rated familiarized fake news headlines that they were explicitly warned about as more accurate than novel fake news headlines that they were not warned about (despite the significant negative effect of warnings on perceived accuracy of fake news reported above). In fact, there was no significant interaction between the exposure and warning manipulations when isolating the analysis to fake news headlines, F(1, 947) = 1.00, MSE = .12, p = .317, ƞ 2
+= .001, Thus, the warning seems to have created a general sense of distrust – thereby reducing perceived accuracy for both familiarized and novel fake news headlines – rather than making people particularly distrust the stories that were labeled as disputed.
+
+IV:  headline_real (real/fake) X exposure (familiar/novel) X warning (warning/none)
+DV: accuracy
+
+```{r}
+anova_2016_acc <- aov_ez(
+  id      = "id",
+  dv      = "accuracy",
+  data    = df_long_16_acc,
+  within  = c("type", "exposure"),
+  between = "warning"
+)
+
+anova_2016_acc
+```
+
+```{r}
+anova_2020_acc <- aov_ez(
+  id      = "id",
+  dv      = "accuracy",
+  data    = df_long_20_acc,
+  within  = c("type", "exposure"),
+  between = "warning"
+)
+
+anova_2020_acc
+```
+
+### Concordance
+
+As a secondary analysis 4, we also investigate whether the effect of prior exposure is
+robust to political concordance (i.e., whether headlines were congruent or incongruent with one’s political stance). Mean perceptions of news accuracy for politically concordant and discordant items as a function of type, exposure, and warning condition can be found in Table 3. Perceived accuracy was entered into a 2 (Political valence: concordant, discordant) x 2 (Type: fake, real) x 2 (Exposure: familiarized, novel) x 2 (Warning: warning, no warning) mixed design ANOVA.
+
+First, as a manipulation check, politically concordant items were rated as far more accurate than politically discordant items overall (see Table 3), F(1, 945) = 573.08, MSE = .34, p < .001, ƞ 2 = .38. Nonetheless, we observed no significant interaction between the repetition manipulation and political valence, F(1, 945) = 2.24, MSE = .15, p = .135, ƞ2 = .002. The illusory truth effect was evident for fake news headlines that were politically discordant, t(946) = 4.70, p < .001, d = 0.15, as well as concordant, t(946) = 7.19, p < .001, d = 0.23. Political concordance interacted significantly with type of news story, F(1, 945) = 138.91, MSE = .23, p < .001, ƞ 2 = .13, such that the difference between perceptions of real and fake news (i.e., discernment) was greater for politically concordant headlines (Real: M = 2.90, SD = .59; Fake: M = 1.80, SD = .56), than politically discordant headlines (Real: M = 2.44, SD = .53; Fake: M = 1.61, SD = .48), t(946) = 11.8, p < .001, d = 0.38 (see Pennycook & Rand, 2018 for a similar result). All other interactions with political concordance were not significant, all F’s < 1.5, p’s > .225.
+
+IV:  headline_real (real/fake) X exposure (familiar/novel) X warning (warning/none) X valence (concordant/discordant) 
+DV: accuracy
+
+```{r}
+df_acc_aggregated_16 <- df_long_accuracy_16 %>%
+  group_by(id, type, exposure, valence, warning) %>%
+  summarise(accuracy = mean(accuracy, na.rm = TRUE)) %>%
+  ungroup()
+
+anova_valence_2016 <- aov_ez(
+  id      = "id",
+  dv      = "accuracy",
+  data    = df_acc_aggregated_16,
+  within  = c("type", "exposure", "valence"),
+  between = "warning"
+)
+
+anova_valence_2016
+```
+
+```{r}
+df_acc_aggregated_20 <- df_long_accuracy_20 %>%
+  group_by(id, type, exposure, valence, warning) %>%
+  summarise(accuracy = mean(accuracy, na.rm = TRUE)) %>%
+  ungroup()
+
+anova_valence_2020 <- aov_ez(
+  id      = "id",
+  dv      = "accuracy",
+  data    = df_acc_aggregated_20,
+  within  = c("type", "exposure", "valence"),
+  between = "warning"
+)
+
+anova_valence_2020
+```
+
+### Unfamiliarity
+
+The illusory truth effect also persisted when analyzing only news headlines that the
+participants marked as unfamiliar (i.e., in the same mixed ANOVA as above but only analyzing
+stories the participants were not consciously aware of having seen in the familiarization stage or at some point prior to the experiment) (Familiarized: M = 1.90, SD = .53; Novel: M = 1.83, SD = .49), F(1,541)5 = 11.82, MSE = .17, p = .001, ƞ 2 = .02. See SI for details and further statistical analysis.
+
+IV:  headline_real (real/fake) X exposure (familiar/novel) X warning (warning/none)
+DV: accuracy
+
+```{r}
+df_long_accuracy_16_unfilt <- df_long_accuracy_16 %>%
+  mutate(
+    id = as.character(id),
+    item_a = str_replace(item, "b$", "a")   # convert b → a
+  ) %>%
+  left_join(
+    df_long_fam_items %>%
+      mutate(id = as.character(id)),
+    by = c("id", "item_a" = "item")
+  ) %>% 
+  mutate(fam_rating = 6 - fam_rating)
+
+df_long_accuracy_16_unfamiliar <- df_long_accuracy_16_unfilt %>%
+  filter(fam_rating == 0)
+
+df_acc_agg_16_unfamiliar <- df_long_accuracy_16_unfamiliar %>%
+  group_by(id, type, exposure, warning) %>%
+  summarise(accuracy = mean(accuracy, na.rm = TRUE)) %>%
+  ungroup()
+
+anova_unfamiliar_16 <- aov_ez(
+  id      = "id",
+  dv      = "accuracy",
+  data    = df_acc_agg_16_unfamiliar,
+  within  = c("type", "exposure"),
+  between = "warning"
+)
+
+anova_unfamiliar_16
+```
+
+```{r}
+df_long_accuracy_20_unfilt <- df_long_accuracy_20 %>%
+  mutate(
+    id = as.character(id),
+    item_a = str_replace(item, "b$", "a")   # convert b → a
+  ) %>%
+  left_join(
+    df_long_fam_items %>%
+      mutate(id = as.character(id)),
+    by = c("id", "item_a" = "item")
+  ) %>% 
+  mutate(fam_rating = 6 - fam_rating)
+
+df_long_accuracy_20_unfamiliar <- df_long_accuracy_20_unfilt %>%
+  filter(fam_rating == 0)
+
+df_acc_agg_20_unfamiliar <- df_long_accuracy_20_unfamiliar %>%
+  group_by(id, type, exposure, warning) %>%
+  summarise(accuracy = mean(accuracy, na.rm = TRUE)) %>%
+  ungroup()
+
+anova_unfamiliar_20 <- aov_ez(
+  id      = "id",
+  dv      = "accuracy",
+  data    = df_acc_agg_20_unfamiliar,
+  within  = c("type", "exposure"),
+  between = "warning"
+)
+
+anova_unfamiliar_20
+```
+
+## Effect Sizes
+
+```{r}
+# ---------------------------
+# Familiarity ANOVAs (2016, 2020)
+# ---------------------------
+eta_2016_fam <- partial_eta_MOTE(anova_2016_fam)
+eta_2020_fam <- partial_eta_MOTE(anova_2020_fam)
+
+# ---------------------------
+# Sharing ANOVAs
+# ---------------------------
+eta_16_share <- partial_eta_MOTE(anova_16_share)
+eta_20_share <- partial_eta_MOTE(anova_20_share)
+
+# ---------------------------
+# Accuracy ANOVAs
+# ---------------------------
+eta_2016_acc <- partial_eta_MOTE(anova_2016_acc)
+eta_2020_acc <- partial_eta_MOTE(anova_2020_acc)
+
+# ---------------------------
+# Valence × type × exposure × warning ANOVAs
+# ---------------------------
+eta_valence_2016 <- partial_eta_MOTE(anova_valence_2016)
+eta_valence_2020 <- partial_eta_MOTE(anova_valence_2020)
+
+# ---------------------------
+# UNFAMILIAR-ONLY accuracy analyses
+# ---------------------------
+eta_16_unfamiliar <- partial_eta_MOTE(anova_unfamiliar_16)
+eta_20_unfamiliar <- partial_eta_MOTE(anova_unfamiliar_20)
+```
+
+```{r}
+# Named list of all effect-size tables
+eta_list <- list(
+  fam_2016        = eta_2016_fam,
+  fam_2020        = eta_2020_fam,
+  share_2016      = eta_16_share,
+  share_2020      = eta_20_share,
+  acc_2016        = eta_2016_acc,
+  acc_2020        = eta_2020_acc,
+  valence_2016    = eta_valence_2016,
+  valence_2020    = eta_valence_2020,
+  unfam_2016      = eta_16_unfamiliar,
+  unfam_2020      = eta_20_unfamiliar
+)
+
+# -------------- CLEAN LOOKUP TABLE --------------
+analysis_lookup <- tibble::tibble(
+  key = names(eta_list),
+  analysis = c(
+    "familiarity", "familiarity",
+    "sharing",     "sharing",
+    "accuracy",    "accuracy",
+    "valence_accuracy", "valence_accuracy",
+    "unfamiliar_accuracy", "unfamiliar_accuracy"
+  )
+)
+
+# -------------- BUILD CLEAN PLOT_DF --------------
+plot_df <- imap_dfr(eta_list, function(df, key) {
+  df %>%
+    mutate(
+      key = key,
+      year = if_else(str_detect(key, "2016"), "2016", "2020")
+    )
+}) %>%
+  left_join(analysis_lookup, by = "key") %>%
+  select(-key)
+```
+
+```{r}
+plot_effects <- function(df, analysis_name) {
+  df %>%
+    filter(analysis == analysis_name) %>%
+    ggplot(aes(x = year, y = eta, ymin = eta_low, ymax = eta_high, color = year)) +
+    geom_point(size = 3) +
+    geom_errorbar(width = 0.1) +
+    facet_wrap(~ effect, scales = "free") +
+    labs(
+      title = paste("Partial Eta² —", analysis_name),
+      x = "Year",
+      y = "Partial Eta²"
+    ) +
+    theme_bw(base_size = 14)
+}
+
+plot_effects(plot_df, "familiarity")
+plot_effects(plot_df, "sharing")
+plot_effects(plot_df, "accuracy")
+plot_effects(plot_df, "valence_accuracy")
+plot_effects(plot_df, "unfamiliar_accuracy")
+```
