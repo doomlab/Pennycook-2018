@@ -1,0 +1,123 @@
+---
+title: "Deviations from the Pre-registration"
+subtitle: "CREP Replication of Pennycook, Cannon, and Rand (2018), Study 2"
+output: word_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+source("load_results.R")
+source("helpers.R")
+main <- load_results()
+excl <- load_results(exclude = TRUE)
+reg  <- load_results(preregistered = TRUE)
+library(dplyr)
+
+compare <- function(model, effect, label) {
+  a <- aov_row(reg, model, effect)
+  b <- aov_row(main, model, effect)
+  data.frame(Effect = label,
+             `Pre-registered code` = paste0("F(1, ", a$df2, ") = ", num(a$F), ", p ", 
+                                            ifelse(a$p < .001, "", "= "), pval(a$p)),
+             Corrected = paste0("F(1, ", b$df2, ") = ", num(b$F), ", p ",
+                                ifelse(b$p < .001, "", "= "), pval(b$p)),
+             check.names = FALSE)
+}
+```
+
+This file lists every point at which the analyses differ from the pre-registration
+(`03_PreRegistration/pennycook_prereg.Rmd`). The pre-registered code was written and tested
+on simulated Qualtrics data. All changes below were made after data collection, and after
+results from the pre-registered code had been seen.
+
+*[Add the OSF registration link and registration date.]*
+
+# Summary
+
+| # | Pre-registered | What we did | Why |
+|:-|:------|:------|:------|
+| 1 | 2020 headline set identified from assessment-stage items | Identified from familiarization-stage items | Every participant saw all assessment items, so almost all were coded as set 1 |
+| 2 | 2020 warning condition copied from the 2016 condition | Taken from the 2020 headline set | The survey randomized the two conditions separately |
+| 3 | 2020 political concordance based on the Clinton or Trump preference | Based on the Biden or Trump preference | The 2020 headlines concern the 2020 election |
+| 4 | Sharing ratings averaged as exported (4 = Yes, 6 = No) | Reverse-scored (0 = No, 2 = Yes) | Higher scores should mean more willingness to share |
+| 5 | No exclusion rule | Full sample reported as primary, and again with the original study's exclusions | The original study excluded these participants |
+| 6 | No code for follow-up tests | Added *t*-tests and a fake-headline ANOVA | Needed to compare with the original results |
+
+# Details
+
+## 1 to 3. Coding of the 2020 headlines
+
+These three errors affect only the 2020 analyses. The table compares the pre-registered
+code with the corrected code, both run on the full sample.
+
+```{r coding-table}
+bind_rows(
+  compare("anova_2020_acc", "exposure", "Accuracy: exposure"),
+  compare("anova_2020_acc", "type:exposure", "Accuracy: type by exposure"),
+  compare("anova_2020_acc", "warning", "Accuracy: warning"),
+  compare("anova_20_share", "type", "Sharing: type"),
+  compare("anova_20_share", "warning:type", "Sharing: warning by type"),
+  compare("anova_2020_fam", "exposure", "Familiarity: exposure"),
+  compare("anova_valence_2020", "exposure:valence", "Concordance: exposure by valence"),
+  compare("anova_unfamiliar_20", "type:exposure", "Unfamiliar items: type by exposure")
+) %>% knitr::kable()
+```
+
+Under the pre-registered code, only `r nrow(reg$anova_20_share$data$wide)` participants
+contributed to the 2020 sharing analysis; with the corrected code,
+`r nrow(main$anova_20_share$data$wide)` did.
+
+## 4. Sharing scale direction
+
+The survey exported *Yes* as 4, *Maybe* as 5, and *No* as 6. We subtracted each average
+from 6. *F* and *p* values are unchanged by this step; only the direction of the means
+changes.
+
+## 5. Exclusions
+
+The pre-registration did not state exclusion criteria. The original study removed
+participants who did not finish, reported responding randomly, reported searching for the
+headlines, or reported skipping through the familiarization stage. Of
+`r nrow(main$df)` records, `r sum(main$exclusion_flags$did_not_finish)` did not finish,
+`r sum(main$exclusion_flags$responded_random)` reported random responding,
+`r sum(main$exclusion_flags$searched_headlines)` reported searching, and
+`r sum(main$exclusion_flags$skipped_familiarization)` reported skipping. These groups
+overlap. Applying all four rules leaves `r nrow(excl$df)` records.
+
+Self-reported random responding was far more common here
+(`r num(100 * mean(main$exclusion_flags$responded_random), 0)`% of records) than in the
+original study (32 of 1,069, 3%). For this reason, and because the pre-registration had no
+exclusion rule, we treat the full sample as primary and report both.
+
+**Effect on results (accuracy).**
+
+```{r exclusion-table}
+rows <- list(c("anova_2016_acc", "exposure", "2016: exposure"),
+             c("anova_2016_acc", "type:exposure", "2016: type by exposure"),
+             c("anova_2016_acc", "warning", "2016: warning"),
+             c("anova_2020_acc", "exposure", "2020: exposure"),
+             c("anova_2020_acc", "type:exposure", "2020: type by exposure"),
+             c("anova_2020_acc", "warning", "2020: warning"))
+bind_rows(lapply(rows, function(k) {
+  a <- aov_row(main, k[1], k[2])
+  b <- aov_row(excl, k[1], k[2])
+  data.frame(Effect = k[3], `F (full)` = num(a$F), p = pval(a$p),
+             `F (excluded)` = num(b$F), `p ` = pval(b$p), check.names = FALSE)
+})) %>% knitr::kable()
+```
+
+## 6. Follow-up tests
+
+The pre-registration described the original study's follow-up tests but contained code
+only for the omnibus ANOVAs. We added the follow-ups: familiarized versus novel headlines
+(paired tests, *d* = mean difference divided by the standard deviation of the
+differences), and warning versus no warning (independent tests with pooled variance, *d*
+based on the pooled standard deviation). Each test uses the participants with complete
+data for the corresponding ANOVA.
+
+# Items to Confirm
+
+- *[The IRB application requests 200 participants; the data file has
+  `r nrow(main$df)` records. Add the amendment or explain.]*
+- *[Data were collected from `r format(min(main$df$StartDate), "%B %e, %Y")` to
+  `r format(max(main$df$StartDate), "%B %e, %Y")`. Confirm collection is complete.]*

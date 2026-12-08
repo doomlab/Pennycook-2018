@@ -1,0 +1,269 @@
+---
+title: "Results"
+subtitle: "CREP Replication of Pennycook, Cannon, and Rand (2018), Study 2"
+output: word_document
+---
+
+<!--
+DRAFT. Numbers come from 04_Data_Analyses/pennycook_final.Rmd through load_results.R, so
+they update on re-knit. The sentences saying which effects are significant do NOT update:
+re-read them if the data or analysis change. Original-study values are typed from the
+article.
+-->
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+source("load_results.R")
+source("helpers.R")
+r <- load_results()
+x <- load_results(exclude = TRUE)
+library(dplyr)
+library(tidyr)
+d <- r$df
+TE <- c("type", "exposure")
+TEV <- c("type", "exposure", "valence")
+
+ft  <- function(model, effect, env = r) f_text(env, model, effect)
+acc <- function(env, yr) env[[paste0("df_long_", yr, "_acc")]]
+shr <- function(env, yr) env[[paste0("df_long_", yr, "_share")]]
+fam <- function(env, yr) env[[paste0("df_long_", yr, "_fam")]]
+agg <- function(env, yr) env[[paste0("df_acc_aggregated_", yr)]]
+
+# familiarized vs. novel headlines of one type
+rep_t <- function(env, yr, keep = list(type = "fake"))
+  paired(env, acc(env, yr), "accuracy", "exposure", TE, keep)
+warn_t <- function(env, yr, keep)
+  between(env, acc(env, yr), "accuracy", TE, keep)
+lev <- function(env, yr, keep) level_text(env, acc(env, yr), "accuracy", TE, keep)
+```
+
+# Sample
+
+The data file contained `r nrow(d)` records collected from
+`r format(min(d$StartDate), "%B %e, %Y")` to `r format(max(d$StartDate), "%B %e, %Y")`
+(age: *M* = `r num(mean(as.numeric(d$Q1), na.rm = TRUE), 1)`, *SD* =
+`r num(sd(as.numeric(d$Q1), na.rm = TRUE), 1)`; `r sum(d$Q2 %in% 2)` female,
+`r sum(d$Q2 %in% 1)` male, `r sum(d$Q2 %in% 3)` intersex,
+`r sum(is.na(d$Q2))` not reported). Following the pre-registration, the primary analyses
+use all available records. Each analysis includes the participants with complete data for
+it, so sample sizes differ slightly across analyses. We repeated every analysis after
+applying the original study's exclusions (*n* = `r nrow(x$df)` records), and report where
+conclusions differ. Headlines about the 2016 election replicate the original materials;
+headlines about the 2020 election are reported separately.
+
+Familiarity ratings were scored 0 (*no*), 1 (*maybe*), and 2 (*yes*), as were sharing
+ratings. Accuracy was rated from 1 (*not at all accurate*) to 4 (*very accurate*). The
+original article reported familiarity and sharing as percentages, so those means are not
+directly comparable.
+
+# Manipulation Checks
+
+## Familiarity
+
+We submitted familiarity ratings to a 2 (type: fake, real) x 2 (exposure: familiarized,
+novel) x 2 (warning: warning, no warning) mixed ANOVA. For 2016 headlines, familiarized
+headlines (`r level_text(r, fam(r, 16), "familiarity", TE, list(exposure = "familiar"))`)
+were rated as more familiar than novel headlines
+(`r level_text(r, fam(r, 16), "familiarity", TE, list(exposure = "novel"))`),
+`r ft("anova_2016_fam", "exposure")`. This effect was much smaller than in the original
+study ($\eta^2_p$ = .38) and was not significant after exclusions,
+`r ft("anova_2016_fam", "exposure", x)`. The difference between familiarized and novel
+headlines was significant only for real headlines in the warning condition,
+`r t_text(paired(r, fam(r, 16), "familiarity", "exposure", TE, list(type = "real", warning = "warning")))`.
+
+For 2020 headlines, the effect of exposure was also small,
+`r ft("anova_2020_fam", "exposure")`, and was qualified by an interaction with type,
+`r ft("anova_2020_fam", "type:exposure")`. Familiarized headlines were rated as more
+familiar than novel headlines for real news but not for fake news.
+
+## Sharing
+
+We submitted willingness to share to a 2 (type) x 2 (warning) mixed ANOVA. For 2016
+headlines, participants were more willing to share real headlines
+(`r level_text(r, shr(r, 16), "share", "type", list(type = "real"))`) than fake headlines
+(`r level_text(r, shr(r, 16), "share", "type", list(type = "fake"))`),
+`r ft("anova_16_share", "type")`. Neither the effect of warning,
+`r ft("anova_16_share", "warning")`, nor the interaction,
+`r ft("anova_16_share", "warning:type")`, was significant. The original study found that
+warnings reduced sharing of fake headlines; we did not,
+`r t_text(between(r, shr(r, 16), "share", "type", list(type = "fake")))`.
+
+For 2020 headlines, real headlines were again shared more than fake headlines,
+`r ft("anova_20_share", "type")`, and type interacted with warning,
+`r ft("anova_20_share", "warning:type")`. The warning condition was lower for fake
+headlines, but not significantly,
+`r t_text(between(r, shr(r, 20), "share", "type", list(type = "fake")))`, and the
+interaction was not significant after exclusions,
+`r ft("anova_20_share", "warning:type", x)`.
+
+Together, these checks give limited evidence that participants attended to the
+familiarization stage and the warnings.
+
+```{r}
+disc <- function(env, yr) {
+  wide <- env$complete_ids(agg(env, yr), TEV) %>%
+    group_by(id, valence, type) %>%
+    summarise(accuracy = mean(accuracy), .groups = "drop") %>%
+    pivot_wider(names_from = type, values_from = accuracy) %>%
+    mutate(discernment = real - fake)
+  env$paired_t(wide, "discernment", "valence", "")
+}
+val_t <- function(env, yr, v)
+  paired(env, agg(env, yr), "accuracy", "exposure", TEV, list(type = "fake", valence = v))
+```
+
+# Perceived Accuracy (2016 Headlines)
+
+Perceived accuracy was submitted to a 2 (type) x 2 (exposure) x 2 (warning) mixed ANOVA.
+Table 1 gives the cell means. Familiarized headlines
+(`r lev(r, 16, list(exposure = "familiar"))`) were rated as more accurate than novel
+headlines (`r lev(r, 16, list(exposure = "novel"))`), `r ft("anova_2016_acc", "exposure")`.
+Real headlines (`r lev(r, 16, list(type = "real"))`) were rated as more accurate than
+fake headlines (`r lev(r, 16, list(type = "fake"))`), `r ft("anova_2016_acc", "type")`.
+Exposure did not interact with type, `r ft("anova_2016_acc", "type:exposure")`. Unlike
+the original study, we found no effect of warning, `r ft("anova_2016_acc", "warning")`,
+and no interaction of warning with type, `r ft("anova_2016_acc", "warning:type")`, or
+exposure, `r ft("anova_2016_acc", "warning:exposure")`. The three-way interaction was not
+significant, `r ft("anova_2016_acc", "warning:type:exposure")`. The effect of exposure
+remained after exclusions, `r ft("anova_2016_acc", "exposure", x)`.
+
+**Key replication test.** Familiarized fake headlines
+(`r m_text(rep_t(r, 16), 1)`) were rated as more accurate than novel fake headlines
+(`r m_text(rep_t(r, 16), 2)`), `r t_text(rep_t(r, 16))`. The effect was about half the
+size of the original (*d* = 0.25) and was not significant after exclusions,
+`r t_text(rep_t(x, 16))`.
+
+The difference was not significant in the warning condition,
+`r t_text(rep_t(r, 16, list(type = "fake", warning = "warning")))`, and was just under the
+.05 threshold in the no-warning condition,
+`r t_text(rep_t(r, 16, list(type = "fake", warning = "none")))`. An exposure by warning
+ANOVA on fake headlines showed no interaction, so these two results should not be read as
+a difference between conditions. Warnings did not change the perceived accuracy of fake
+headlines, `r t_text(warn_t(r, 16, list(type = "fake")))`, or real headlines,
+`r t_text(warn_t(r, 16, list(type = "real")))`.
+
+## Political Concordance
+
+We added political valence (concordant, discordant) as a within-subjects factor.
+Concordant headlines were rated as more accurate than discordant headlines,
+`r ft("anova_valence_2016", "valence")`. Valence did not interact with exposure,
+`r ft("anova_valence_2016", "exposure:valence")`, but did interact with type,
+`r ft("anova_valence_2016", "type:valence")`. As in the original study, discernment (real
+minus fake) was greater for concordant than discordant headlines,
+`r t_text(disc(r, 16))`. For fake headlines, the effect of exposure
+was not significant for concordant items, `r t_text(val_t(r, 16, "concordant"))`, and was
+just below the .05 threshold for discordant items,
+`r t_text(val_t(r, 16, "discordant"))`. Neither was significant after exclusions. After
+exclusions, there was also a warning by type by valence interaction,
+`r ft("anova_valence_2016", "warning:type:valence", x)`.
+
+## Headlines Rated as Unfamiliar
+
+When we analyzed only headlines that participants said they had not seen, the effect of
+exposure remained, `r ft("anova_unfamiliar_16", "exposure")`, including after exclusions,
+`r ft("anova_unfamiliar_16", "exposure", x)`. Exposure did not interact with type,
+`r ft("anova_unfamiliar_16", "type:exposure")`.
+
+# Perceived Accuracy (2020 Headlines)
+
+Real headlines (`r lev(r, 20, list(type = "real"))`) were rated as more accurate than
+fake headlines (`r lev(r, 20, list(type = "fake"))`), `r ft("anova_2020_acc", "type")`.
+There was no effect of exposure, `r ft("anova_2020_acc", "exposure")`, and no interaction
+of exposure with type, `r ft("anova_2020_acc", "type:exposure")`. Familiarized and novel
+fake headlines did not differ, `r t_text(rep_t(r, 20))`.
+
+Participants in the warning condition rated headlines as less accurate,
+`r ft("anova_2020_acc", "warning")`. This was significant for fake headlines,
+`r t_text(warn_t(r, 20, list(type = "fake")))`, but not real headlines,
+`r t_text(warn_t(r, 20, list(type = "real")))`, although the warning by type interaction
+was not significant, `r ft("anova_2020_acc", "warning:type")`. The effect of warning was
+not significant after exclusions, `r ft("anova_2020_acc", "warning", x)`.
+
+Concordant headlines were rated as more accurate than discordant headlines,
+`r ft("anova_valence_2020", "valence")`. The difference in discernment between concordant
+and discordant headlines was not significant, `r t_text(disc(r, 20))`. The effect of
+exposure was also absent for headlines rated as unfamiliar,
+`r ft("anova_unfamiliar_20", "exposure")`.
+
+# Summary Relative to the Original Study
+
+Table 2 compares the main results. The illusory truth effect for 2016 headlines was in
+the original direction but smaller, and for fake headlines it depended on whether
+exclusions were applied. We did not find it for 2020 headlines. The warning effects of
+the original study did not appear for 2016 headlines.
+
+**Table 1**
+
+*Mean (SD) Perceived Accuracy by Type, Exposure, and Warning (Full Sample)*
+
+```{r means-table}
+cells <- function(yr) {
+  r$complete_ids(acc(r, yr), TE) %>%
+    group_by(type, exposure, warning) %>%
+    summarise(v = paste0(num(mean(accuracy)), " (", num(sd(accuracy)), ")"),
+              .groups = "drop") %>%
+    mutate(year = paste0("20", yr))
+}
+bind_rows(cells("16"), cells("20")) %>%
+  pivot_wider(names_from = warning, values_from = v) %>%
+  transmute(Headlines = year, Type = type,
+            Exposure = ifelse(exposure == "familiar", "familiarized", "novel"),
+            Warning = warning, `No warning` = none) %>%
+  arrange(Headlines, Type, Exposure) %>%
+  knitr::kable()
+```
+
+**Table 2**
+
+*Main Results in the Original Study and This Replication (2016 Headlines)*
+
+```{r compare-table}
+fshort <- function(env, model, effect) {
+  a <- aov_row(env, model, effect)
+  paste0("F(1, ", a$df2, ") = ", num(a$F), ", ηp² = ", nz(a$eta, 3))
+}
+tshort <- function(y) paste0("t(", y$df, ") = ", num(y$t), ", d = ", num(y$d))
+rows <- tibble::tribble(
+  ~Result, ~Original, ~model, ~effect,
+  "Familiarity: exposure", "F(1, 947) = 578.76, ηp² = .38", "anova_2016_fam", "exposure",
+  "Sharing: warning by type", "F(1, 947) = 19.65, ηp² = .020", "anova_16_share", "warning:type",
+  "Accuracy: exposure", "F(1, 947) = 93.65, ηp² = .09", "anova_2016_acc", "exposure",
+  "Accuracy: warning", "F(1, 947) = 5.39, ηp² = .005", "anova_2016_acc", "warning",
+  "Accuracy: warning by type", "F(1, 947) = 5.83, ηp² = .006", "anova_2016_acc", "warning:type",
+  "Concordance: valence", "F(1, 945) = 573.08, ηp² = .38", "anova_valence_2016", "valence"
+)
+rows$`Full sample`     <- mapply(function(m, e) fshort(r, m, e), rows$model, rows$effect)
+rows$`With exclusions` <- mapply(function(m, e) fshort(x, m, e), rows$model, rows$effect)
+rows <- select(rows, -model, -effect)
+rows <- add_row(rows, Result = "Fake headlines: exposure", Original = "t(948) = 7.60, d = 0.25",
+                `Full sample` = tshort(rep_t(r, 16)),
+                `With exclusions` = tshort(rep_t(x, 16)))
+knitr::kable(rows)
+```
+
+**Table 3**
+
+*All ANOVA Effects in Both Samples*
+
+```{r all-effects}
+models <- c("Familiarity 2016" = "anova_2016_fam", "Familiarity 2020" = "anova_2020_fam",
+            "Sharing 2016" = "anova_16_share", "Sharing 2020" = "anova_20_share",
+            "Accuracy 2016" = "anova_2016_acc", "Accuracy 2020" = "anova_2020_acc",
+            "Concordance 2016" = "anova_valence_2016",
+            "Concordance 2020" = "anova_valence_2020",
+            "Unfamiliar 2016" = "anova_unfamiliar_16",
+            "Unfamiliar 2020" = "anova_unfamiliar_20")
+bind_rows(lapply(names(models), function(nm) {
+  bind_rows(lapply(rownames(r[[models[nm]]]$anova_table), function(e) {
+    a <- aov_row(r, models[nm], e)
+    b <- aov_row(x, models[nm], e)
+    data.frame(Analysis = nm, Effect = gsub(":", " x ", e),
+               df = a$df2, F = num(a$F), p = pval(a$p), eta = nz(a$eta, 3),
+               `df ` = b$df2, `F ` = num(b$F), `p ` = pval(b$p), `eta ` = nz(b$eta, 3),
+               check.names = FALSE)
+  }))
+})) %>% knitr::kable()
+```
+
+*Note.* The first four statistic columns are the full sample; the last four apply the
+exclusions. All effects have 1 numerator degree of freedom. eta is partial eta squared.
